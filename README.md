@@ -31,6 +31,7 @@ No build step, no CDN, no network at play time: plain ES modules, a software vox
 | **Mouse** | look (click to lock the pointer) |
 | **LMB** | break a block |
 | **RMB** | build a permanent glow block (costs 10 s of lantern light) |
+| **E** | sonar pulse: a fading ring and arrow point at the nearest Sun Pearl (8 s cooldown) |
 | **R** | restart the dive |
 | **Enter** | begin from the title |
 
@@ -52,6 +53,10 @@ No build step, no CDN, no network at play time: plain ES modules, a software vox
   then bloom, god rays, caustics, marine snow, colour grade and vignette.
 - `game/src/player.js` — dive physics, lantern/oxygen economy, break and build verbs (DOM-free, testable).
 - `game/src/game.js` — title, dive, end and restart flow plus deterministic screenshot states.
+- `game/src/sonar.js` — the Sonar Pulse: nearest-pearl bearing, an 8 s cooldown and a temporary
+  fading ring plus chevron drawn on the display canvas (no HUD pill).
+- `game/src/currents.js` — Abyssal Currents: swirling flow zones in the Midnight Abyss and The Trench,
+  a force on the diver's velocity and drifting silt streaks.
 - `game/src/audio.js` — three original WebAudio cues: pearl pickup, glow build, end sting.
 - `test/test-core.js` — headless tests for the whole non-visual rule set.
 - `main.ts` — builds `./out` and checks caps, dimensions, offline references and dossier stability.

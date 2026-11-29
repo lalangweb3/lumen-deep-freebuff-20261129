@@ -6,6 +6,7 @@ import {
   GLOW_BLOCK_COST,
 } from './config.js';
 import { raycast } from './world.js';
+import { applyCurrents } from './currents.js';
 
 export function createPlayer() {
   return {
@@ -57,7 +58,7 @@ function damp(current, target, rate, dt) {
   return current + (target - current) * (1 - Math.exp(-rate * dt));
 }
 
-export function updatePlayer(player, world, input, dt) {
+export function updatePlayer(player, world, input, dt, currents = null) {
   const f = input.forward ? 1 : input.back ? -1 : 0;
   const s = input.right ? 1 : input.left ? -1 : 0;
   const u = input.up ? 1 : input.down ? -1 : 0;
@@ -82,6 +83,10 @@ export function updatePlayer(player, world, input, dt) {
   player.vx = damp(player.vx, wx, 7.5, dt);
   player.vy = damp(player.vy, wy, 7.5, dt);
   player.vz = damp(player.vz, wz, 7.5, dt);
+
+  // Deep-water currents push the diver's velocity; the solid checks below still
+  // decide where the water lets them go.
+  if (currents) applyCurrents(player, currents, dt);
 
   const r = player.radius;
   const solidAt = (x, y, z) => {

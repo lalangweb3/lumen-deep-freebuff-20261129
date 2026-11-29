@@ -5,10 +5,14 @@ import {
 import { World } from './world.js';
 import {
   createPlayer, createRunState, updatePlayer, tickRun, collectPearls,
-  breakBlock, placeBlock, addToast, aimBlock,
+  breakBlock, placeBlock, addToast, aimBlock, eye,
 } from './player.js';
 import { Renderer } from './render.js';
 import { Sound } from './audio.js';
+import { createSonar, emitSonar, tickSonar, drawSonarPulse } from './sonar.js';
+import {
+  createCurrents, updateCurrentStreaks, drawCurrentStreaks,
+} from './currents.js';
 
 function lookAt(player, x, y, z) {
   const dx = x - player.x;
@@ -32,6 +36,8 @@ export class Game {
     this.world = null;
     this.player = null;
     this.state = null;
+    this.sonar = createSonar();
+    this.currents = null;
     this.mode = 'title';
     this.renderer = new Renderer(canvas, null);
     this.ui = {
@@ -76,6 +82,10 @@ export class Game {
         return;
       }
       if (e.code === 'Escape') return;
+      if (e.code === 'KeyE' && this.mode === 'playing') {
+        this.doPing();
+        return;
+      }
       if (this.mode === 'playing' && (e.code === 'Space' || e.code.startsWith('Arrow'))) e.preventDefault();
       this.keys.add(e.code);
     });
@@ -123,6 +133,8 @@ export class Game {
     this.world = new World(this.seed);
     this.player = createPlayer();
     this.state = createRunState();
+    this.sonar = createSonar();
+    this.currents = createCurrents(this.world);
     this.renderer.world = this.world;
     // A warm trail of built light leads the eye to the gate on the title card.
     const trail = [[20, 40, 57], [18, 40, 54], [16, 39, 51], [14, 39, 48], [12, 40, 45], [10, 43, 44], [5, 44, 52], [3, 40, 49]];
@@ -152,6 +164,8 @@ export class Game {
     this.player = createPlayer();
     this.state = createRunState();
     this.state.mode = 'playing';
+    this.sonar = createSonar();
+    this.currents = createCurrents(this.world);
     this.renderer.world = this.world;
     this.renderer.setQuality(Boolean(this.shot));
     this.renderer.particles.length = 0;
@@ -211,6 +225,20 @@ export class Game {
     }
   }
 
+  // Sonar Pulse: one ping, one ring, one bearing. Eight seconds of silence buy
+  // a temporary answer, never a permanent waypoint.
+  doPing() {
+    if (!this.world || !this.player || !this.sonar) return;
+    const res = emitSonar(this.sonar, this.world, this.player);
+    if (!res.ok) return;
+    if (res.found) {
+      addToast(this.state, `Sonar: a Sun Pearl answers, ${Math.round(res.dist)} m off.`, 2.2);
+      this.sound.build();
+    } else {
+      addToast(this.state, 'Sonar: the trench answers with silence.', 2);
+    }
+  }
+
   doPlace() {
     if (!this.world || !this.player) return;
     const res = placeBlock(this.world, this.player, this.state);
@@ -226,10 +254,12 @@ export class Game {
       back: this.keys.has('KeyS'),
       left: this.keys.has('KeyA'),
       right: this.keys.has('KeyD'),
-      up: this.keys.has('Space') || this.keys.has('KeyE'),
+      up: this.keys.has('Space'),
       down: this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.keys.has('KeyQ'),
     };
-    updatePlayer(this.player, this.world, input, dt);
+    updatePlayer(this.player, this.world, input, dt, this.currents);
+    tickSonar(this.sonar, dt);
+    if (this.currents) updateCurrentStreaks(this.currents, this.world, this.player, dt);
     tickRun(this.state, this.player, this.world, dt);
     if (this.state.mode === 'playing') {
       const got = collectPearls(this.state, this.player, this.world);
@@ -315,8 +345,32 @@ export class Game {
         this.player, this.state, dt, this.time,
         { cinematic: this.mode !== 'playing', clear: false },
       );
+      this.drawSystems();
     }
     requestAnimationFrame((t) => this.frame(t));
+  }
+
+  // Overlays that belong to the scene rather than the DOM: current streaks and
+  // the sonar ring. Both are drawn after the atmosphere pass, on the display
+  // canvas, so they stay sharp and never add a fourth HUD pill.
+  drawSystems() {
+    const r = this.renderer;
+    const ctx = r.ctx;
+    const W = this.canvas.width;
+    const H = this.canvas.height;
+    const scale = W / 960;
+    const cam = eye(this.player);
+    const project = (pos) => r.project(pos, cam, this.player.yaw, this.player.pitch, W, H);
+    if (this.currents && this.mode === 'playing') {
+      drawCurrentStreaks(ctx, this.currents, {
+        project, width: W, height: H, scale, time: this.time,
+      });
+    }
+    if (this.sonar && this.sonar.t > 0) {
+      drawSonarPulse(ctx, this.sonar, {
+        project, player: this.player, width: W, height: H, scale, time: this.time,
+      });
+    }
   }
 
   updateTitleCamera(dt) {

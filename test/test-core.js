@@ -388,5 +388,124 @@ test('every Sun Pearl and the Surface Gate are reachable through water from spaw
   assert.ok(seen[idx(GATE.x, GATE.y, GATE.z)], 'the Surface Gate mouth is sealed');
 });
 
+// --- Sonar Pulse -----------------------------------------------------------
+import {
+  SONAR_COOLDOWN, SONAR_DURATION, createSonar, nearestPearl, emitSonar, tickSonar,
+  sonarStrength, sonarBearing,
+} from '../game/src/sonar.js';
+import {
+  createCurrents, currentAt, currentSpeed, applyCurrents, updateCurrentStreaks,
+} from '../game/src/currents.js';
+
+test('the sonar ping locks the nearest uncollected pearl and has a cooldown', () => {
+  const w = new World(7);
+  const p = createPlayer();
+  const s = createSonar();
+  const near = nearestPearl(w, p);
+  assert.ok(near, 'a fresh world has a pearl to find');
+  assert.equal(near.pearl.taken, false);
+
+  const fired = emitSonar(s, w, p);
+  assert.equal(fired.ok, true);
+  assert.equal(fired.found, true);
+  assert.equal(s.target, near.pearl);
+  assert.equal(s.cool, SONAR_COOLDOWN);
+  assert.equal(s.t, SONAR_DURATION);
+  assert.ok(sonarStrength(s) > 0.99);
+
+  const again = emitSonar(s, w, p);
+  assert.equal(again.ok, false, 'a second ping inside the cooldown is refused');
+  assert.match(again.reason, /cooldown/);
+
+  tickSonar(s, SONAR_DURATION + 0.1);
+  assert.equal(s.t, 0, 'the ring is temporary, never a persistent marker');
+  assert.equal(sonarStrength(s), 0);
+  assert.ok(s.cool > 0 && s.cool < SONAR_COOLDOWN, 'the cooldown keeps counting');
+
+  // A collected pearl is skipped: the pulse always answers with a live one.
+  near.pearl.taken = true;
+  const nextNear = nearestPearl(w, p);
+  assert.ok(nextNear && nextNear.pearl !== near.pearl);
+});
+
+test('the sonar bearing is relative to the gaze and points at the pearl', () => {
+  const w = new World(7);
+  const pearl = w.pearls[0];
+  const p = createPlayer();
+  p.x = pearl.x - 5;
+  p.y = pearl.y;
+  p.z = pearl.z;
+  p.yaw = Math.PI / 2; // looking along +x
+  p.pitch = 0;
+  const s = createSonar();
+  emitSonar(s, w, p);
+  s.target = pearl;
+  const b = sonarBearing(s, p);
+  assert.ok(Math.abs(b.bearing) < 0.001, `straight ahead reads zero bearing (${b.bearing})`);
+  assert.ok(Math.abs(b.dist - 5) < 0.001);
+});
+
+// --- Abyssal Currents ------------------------------------------------------
+
+test('currents flow only in the deep bands, tangentially, with a lift', () => {
+  const w = new World(7);
+  const cur = createCurrents(w);
+  assert.equal(cur.zones.length, 2);
+
+  // The spawn shelf is calm water.
+  const shelf = createPlayer();
+  const calm = currentAt(cur, shelf.x, shelf.y, shelf.z, 0);
+  assert.equal(Math.hypot(calm.x, calm.y, calm.z), 0, 'the shelf does not push the diver');
+
+  // Inside the abyss band the flow is strong and tangential to the trench axis.
+  const cx = WX / 2;
+  const cz = WZ / 2;
+  const x = cx + 10;
+  const z = cz;
+  const y = 13;
+  const flow = currentAt(cur, x, y, z, 0);
+  const speed = Math.hypot(flow.x, flow.y, flow.z);
+  assert.ok(speed > 1, `the abyss current pushes (${speed.toFixed(2)})`);
+  assert.ok(Math.abs(flow.x) < 1e-6, 'the push at +x is tangential, not radial');
+  assert.ok(Math.abs(flow.z) > 1, 'the push runs along z at the +x rim');
+  assert.ok(currentSpeed(cur, x, y, z, 0) === speed);
+
+  // The trench band lifts, the abyss band sinks: the flow has a vertical read.
+  const trench = currentAt(cur, cx + 6, 4, cz, 0);
+  const abyss = currentAt(cur, cx + 6, 15, cz, 0);
+  assert.ok(trench.y > 0.05, 'the trench current lifts toward the shelf');
+  assert.ok(abyss.y < -0.02, 'the abyss current sinks toward the trench');
+
+  // Far above both bands the water is still.
+  assert.ok(currentSpeed(cur, x, 34, z, 0) === 0);
+});
+
+test('currents push the diver velocity and spawn streaks only in deep water', () => {
+  const w = new World(7);
+  const cur = createCurrents(w);
+  const p = createPlayer();
+  p.x = WX / 2 + 10;
+  p.y = 13;
+  p.z = WZ / 2;
+  applyCurrents(p, cur, 0.5);
+  assert.ok(Math.abs(p.vz) > 0.1, `the diver is pushed by the band (${p.vz.toFixed(3)})`);
+
+  const deep = createPlayer();
+  deep.x = WX / 2 + 10;
+  deep.y = 13;
+  deep.z = WZ / 2;
+  for (let i = 0; i < 40; i++) updateCurrentStreaks(cur, w, deep, 0.05);
+  assert.ok(cur.streaks.length > 0, 'silt streaks drift in the current');
+  for (const s of cur.streaks) {
+    assert.ok(w.get(Math.floor(s.x), Math.floor(s.y), Math.floor(s.z)) === BLOCK.WATER);
+    assert.ok(s.life > 0 && s.life <= s.max);
+  }
+
+  // Surfacing clears the deep-water particles instead of leaking them upward.
+  deep.y = 42;
+  updateCurrentStreaks(cur, w, deep, 0.05);
+  assert.equal(cur.streaks.length, 0);
+});
+
 console.log(`\n${passed} tests passed`);
 process.exit(0);
