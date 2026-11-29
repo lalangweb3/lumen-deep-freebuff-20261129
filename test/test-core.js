@@ -274,5 +274,31 @@ test('MAX_LIGHT really is 240 seconds and spawn is clear', () => {
   assert.ok(Math.hypot(p.x - GATE.x, p.z - GATE.z) < 12);
 });
 
+test('every Sun Pearl and the Surface Gate are reachable through water from spawn', () => {
+  const w = new World(7);
+  const idx = (x, y, z) => x + WX * (z + WZ * y);
+  const seen = new Uint8Array(WX * WZ * WY);
+  const queue = [];
+  const push = (x, y, z) => {
+    if (x < 0 || y < 0 || z < 0 || x >= WX || y >= WY || z >= WZ) return;
+    const i = idx(x, y, z);
+    if (seen[i] || w.vox[i] !== BLOCK.WATER) return;
+    seen[i] = 1;
+    queue.push([x, y, z]);
+  };
+  const p = createPlayer();
+  push(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z));
+  for (let h = 0; h < queue.length; h++) {
+    const [x, y, z] = queue[h];
+    push(x + 1, y, z); push(x - 1, y, z);
+    push(x, y + 1, z); push(x, y - 1, z);
+    push(x, y, z + 1); push(x, y, z - 1);
+  }
+  for (const pearl of w.pearls) {
+    assert.ok(seen[idx(pearl.cell.x, pearl.cell.y, pearl.cell.z)], `pearl in zone ${pearl.zone} is sealed in rock`);
+  }
+  assert.ok(seen[idx(GATE.x, GATE.y, GATE.z)], 'the Surface Gate mouth is sealed');
+});
+
 console.log(`\n${passed} tests passed`);
 process.exit(0);

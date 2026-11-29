@@ -382,13 +382,13 @@ export class Game {
   setupGateShot() {
     const p = this.player;
     p.x = GATE.x + 1.6;
-    p.y = GATE.y + 1.2;
-    p.z = GATE.z + 15.5;
-    lookAt(p, GATE.x, GATE.y, GATE.z);
+    p.y = GATE.y + 0.7;
+    p.z = GATE.z + 16.5;
+    lookAt(p, GATE.x, GATE.y - 0.2, GATE.z);
     this.carveTube(p.x, p.y, p.z, GATE.x + 0.5, GATE.y, GATE.z + 5.2, 5.6);
     this.carve(GATE.x + 0.5, GATE.y, GATE.z + 7.5, 4.2);
-    this.addGlow(GATE.x - 4, GATE.y - 4, GATE.z + 6);
-    this.addGlow(GATE.x + 4, GATE.y - 5, GATE.z + 5);
+    this.addGlow(GATE.x - 6, GATE.y - 5, GATE.z + 4);
+    this.addGlow(GATE.x + 6, GATE.y - 5, GATE.z + 3);
     this.world.recomputeLight();
     this.state.light = 201;
     this.state.oxygen = 82;
