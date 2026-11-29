@@ -9,6 +9,21 @@ export const WATER = 47;
 export const MAX_LIGHT = 240;
 export const MAX_OXYGEN = 100;
 
+// Lantern economy. A glow block refills the lantern faster than it drains, but
+// only inside a tight radius and at a falling rate: built light is a local
+// safety net, not a free refuel. Before this was a flat +3.2/s within 6.5
+// blocks, which made the whole dive slack.
+export const LANTERN_DRAIN = 1.15; // seconds of light lost per second at the shelf
+export const LANTERN_DRAIN_DEEP = 0.45; // extra drain at full depth
+export const GLOW_REACH = 5.6; // blocks: how far placed light reaches the diver
+export const GLOW_RECHARGE_MIN = 1.8; // refill/s at the edge of reach
+export const GLOW_RECHARGE_MAX = 3.0; // refill/s right against the block
+export const GLOW_BLOCK_COST = 10; // light spent to place one glow block
+
+// Surface Gate arch: thickness of the stone band in blocks. The arch is
+// rasterised from supersampled coverage so the curve stays round at voxel scale.
+export const GATE_THICKNESS = 1.7;
+
 export const WORLD_SEED = 0x1a2b3c4d;
 
 // Internal raycast buffer. The display canvas is 1920x1080 (2x of 960x540),
@@ -87,8 +102,14 @@ export const PEARL_SPECS = [
   { angle: 3.9, radius: 2.6, y: 5.4 },
 ];
 
-// The Surface Gate sits on a shallow shelf near the west edge.
-export const GATE = { x: 8, z: 48, y: 41, radius: 3.4 };
+// The Surface Gate sits on a shallow shelf near the west edge. `y` is the
+// springline where the straight legs meet the semicircular crown; `lookY` is
+// the visual centre of the opening, which is what cameras and halos aim at.
+export const GATE = { x: 8, z: 48, y: 41, radius: 5, lookY: 38.6 };
+
+export function clamp01(v) {
+  return v < 0 ? 0 : v > 1 ? 1 : v;
+}
 
 export const START = { x: 15.5, y: 42, z: 48, yaw: Math.PI / 2, pitch: -0.06 };
 

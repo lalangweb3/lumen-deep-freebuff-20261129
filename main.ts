@@ -7,7 +7,7 @@
 import {
   cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync,
 } from 'node:fs';
-import { join, relative, sep } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-game.ts';
 
@@ -119,6 +119,29 @@ for (const f of [indexPath, ...jsFiles]) {
 }
 if (refProblem) fail('offline references', refProblem);
 else pass('offline references', `${jsFiles.length} scripts, no network URLs`);
+
+// Every local file the build names must be inside the build. A missing module or
+// asset still serves a 200 on index.html, so it only shows up as a blank page.
+const missing: string[] = [];
+const htmlRefs = /\b(?:src|href)\s*=\s*["']([^"'#?]+)["']/g;
+for (const m of html.matchAll(htmlRefs)) {
+  const spec = m[1];
+  if (/^(?:data:|https?:|mailto:|#)/.test(spec)) continue;
+  const target = spec.startsWith('/') ? join(out, 'game', spec) : resolve(dirname(indexPath), spec);
+  if (!existsSync(target)) missing.push(`index.html -> ${spec}`);
+}
+for (const f of jsFiles) {
+  const text = readFileSync(f, 'utf8');
+  const specs = /(?:from\s*|import\s*\(\s*)['"]([^'"]+)['"]/g;
+  for (const m of text.matchAll(specs)) {
+    const spec = m[1];
+    if (/^(?:node:|data:|https?:)/.test(spec) || !(spec.startsWith('.') || spec.startsWith('/'))) continue;
+    const target = spec.startsWith('/') ? join(out, 'game', spec) : resolve(dirname(f), spec);
+    if (!existsSync(target)) missing.push(`${relative(join(out, 'game'), f)} -> ${spec}`);
+  }
+}
+if (missing.length) fail('file references', missing.slice(0, 3).join(' | '));
+else pass('file references', 'every local import and asset resolves');
 
 const shotFiles = existsSync(join(out, 'screenshots'))
   ? readdirSync(join(out, 'screenshots')).filter((n) => !n.startsWith('.')).sort()

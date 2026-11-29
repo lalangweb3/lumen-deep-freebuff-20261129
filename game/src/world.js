@@ -1,7 +1,7 @@
 // LUMEN DEEP — the world: a seeded reef trench, its six Sun Pearls, the
 // Surface Gate, and the static light field that every glow block feeds.
 import {
-  WX, WZ, WY, WATER, BLOCK, GATE, PEARL_SPECS, WORLD_SEED,
+  WX, WZ, WY, WATER, BLOCK, GATE, GATE_THICKNESS, PEARL_SPECS, WORLD_SEED, clamp01,
 } from './config.js';
 import { mulberry32, fbm2, hashBlock } from './random.js';
 
@@ -125,13 +125,33 @@ export class World {
         }
       }
     }
-    // A solid circular arch from a distance field: no stair-step gaps, and a
-    // consistent two-voxel thickness so the portal reads from across the shelf.
+    // A real arch, not a stone donut: two straight legs below the springline and
+    // a semicircular crown above it. Each voxel is decided by 3x3 supersampled
+    // coverage of the stone band, so the curve keeps its line instead of
+    // stair-stepping at voxel scale (a single centre test read as a square).
     const R = g.radius;
-    for (let y = Math.floor(g.y - R - 2); y <= Math.ceil(g.y + R + 2); y++) {
+    const spring = g.y;
+    const foot = spring - R;
+    const stone = (sx, sy) => {
+      const dx = sx - g.x;
+      const dy = sy - spring;
+      if (dy >= 0) {
+        return Math.abs(Math.hypot(dx, dy) - R) <= GATE_THICKNESS * 0.5;
+      }
+      if (sy < foot) return false;
+      // Legs thicken slightly toward the foot, the way cut stone is stacked.
+      const half = GATE_THICKNESS * 0.5 + 0.28 * clamp01(-dy / R);
+      return Math.abs(Math.abs(dx) - R) <= half;
+    };
+    for (let y = Math.floor(foot); y <= Math.ceil(spring + R); y++) {
       for (let x = Math.floor(g.x - R - 2); x <= Math.ceil(g.x + R + 2); x++) {
-        const d = Math.hypot(x + 0.5 - g.x, y + 0.5 - g.y);
-        if (d < R - 1.15 || d > R + 0.9) continue;
+        let cover = 0;
+        for (let sub = 0; sub < 9 && cover < 5; sub++) {
+          const sx = x + (sub % 3) / 3 + 1 / 6;
+          const sy = y + Math.floor(sub / 3) / 3 + 1 / 6;
+          if (stone(sx, sy)) cover++;
+        }
+        if (cover < 5) continue;
         this.set(x, y, g.z, BLOCK.GATE);
         this.set(x, y, g.z - 1, BLOCK.GATE);
       }
@@ -205,10 +225,14 @@ export class World {
       }
     }
 
-    // Clear the spawn pocket just outside the gate.
+    // Clear the spawn pocket just outside the gate, without eating the arch: the
+    // bigger gate's right leg stands inside this box.
     for (let y = g.y - 3; y <= g.y + 2; y++) {
       for (let x = 12; x <= 19; x++) {
-        for (let z = g.z - 3; z <= g.z + 3; z++) this.set(x, y, z, BLOCK.WATER);
+        for (let z = g.z - 3; z <= g.z + 3; z++) {
+          if (this.get(x, y, z) === BLOCK.GATE) continue;
+          this.set(x, y, z, BLOCK.WATER);
+        }
       }
     }
   }

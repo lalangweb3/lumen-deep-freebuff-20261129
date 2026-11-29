@@ -192,6 +192,29 @@
   }
   #toast.show { opacity: 1; transform: translate(-50%, 0); }
 
+  /* ---------- first-run hint: one line, under the pills, first dive only ------ */
+  #firstrun {
+    position: absolute;
+    top: clamp(78px, 10.4%, 112px);
+    left: 50%;
+    transform: translate(-50%, -6px);
+    font-size: clamp(10px, 1.05vw, 12.5px);
+    letter-spacing: .13em;
+    text-transform: uppercase;
+    color: rgba(242, 247, 250, .62);
+    text-shadow: 0 2px 14px rgba(0, 0, 0, .85);
+    opacity: 0;
+    transition: opacity .5s ease, transform .5s ease;
+    pointer-events: none;
+    z-index: 5;
+    white-space: nowrap;
+  }
+  #firstrun b { color: rgba(255, 217, 138, .92); font-weight: 700; }
+  #firstrun.show { opacity: 1; transform: translate(-50%, 0); }
+  body[data-mode="title"] #firstrun,
+  body[data-mode="won"] #firstrun,
+  body[data-mode="lost"] #firstrun { opacity: 0; }
+
   /* ---------- title ---------- */
   #title {
     position: absolute;
@@ -428,6 +451,7 @@
     </div>
   </div>
 
+  <div id="firstrun" role="note"><b>RMB</b> builds light that never fades &nbsp;·&nbsp; swim close to it and the lantern refills</div>
   <div id="toast" role="status"></div>
   <div id="controls"><b>WASD</b> swim &nbsp;·&nbsp; <b>Space</b> rise &nbsp;·&nbsp; <b>Shift</b> sink &nbsp;·&nbsp; <b>Mouse</b> look &nbsp;·&nbsp; <b>LMB</b> break &nbsp;·&nbsp; <b>RMB</b> build light &nbsp;·&nbsp; <b>R</b> restart</div>
 

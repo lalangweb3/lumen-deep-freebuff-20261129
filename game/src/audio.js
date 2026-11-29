@@ -29,6 +29,15 @@ export class Sound {
     if (this.ctx.state === 'suspended') this.ctx.resume();
   }
 
+  // Every cue is scheduled against a live context: a closed or interrupted
+  // AudioContext used to throw out of a click handler.
+  ready() {
+    if (!this.enabled || !this.ensure()) return false;
+    if (this.ctx.state === 'closed') return false;
+    this.resume();
+    return true;
+  }
+
   tone(freq, start, dur, type = 'sine', gain = 0.18, glide = 0, filterFreq = 0) {
     const c = this.ctx;
     const t0 = c.currentTime + start;
@@ -56,27 +65,33 @@ export class Sound {
 
   noise(start, dur, gain = 0.08, cutoff = 900) {
     const c = this.ctx;
+    const t0 = c.currentTime + start;
     const len = Math.max(1, Math.floor(c.sampleRate * dur));
     const buf = c.createBuffer(1, len, c.sampleRate);
     const d = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    // Taper both ends of the noise so it breathes instead of clicking.
+    for (let i = 0; i < len; i++) {
+      const t = i / len;
+      d[i] = (Math.random() * 2 - 1) * Math.min(1, t * 8) * (1 - t) * (1 - t);
+    }
     const src = c.createBufferSource();
     src.buffer = buf;
     const f = c.createBiquadFilter();
     f.type = 'lowpass';
     f.frequency.value = cutoff;
     const g = c.createGain();
-    g.gain.setValueAtTime(gain, c.currentTime + start);
-    g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + start + dur);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain), t0 + Math.min(0.012, dur * 0.4));
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
     src.connect(f);
     f.connect(g);
     g.connect(this.master);
-    src.start(c.currentTime + start);
+    src.start(t0);
+    src.stop(t0 + dur + 0.02);
   }
 
   pickup() {
-    if (!this.enabled || !this.ensure()) return;
-    this.resume();
+    if (!this.ready()) return;
     this.tone(660, 0, 0.24, 'sine', 0.2, 1.5);
     this.tone(990, 0.06, 0.32, 'sine', 0.14, 1.34);
     this.tone(1320, 0.12, 0.42, 'triangle', 0.08, 1.18);
@@ -84,8 +99,7 @@ export class Sound {
   }
 
   build() {
-    if (!this.enabled || !this.ensure()) return;
-    this.resume();
+    if (!this.ready()) return;
     const jitter = 0.96 + Math.random() * 0.08;
     this.tone(196 * jitter, 0, 0.14, 'triangle', 0.16, 1.25);
     this.tone(392 * jitter, 0.015, 0.2, 'sine', 0.12, 1.12);
@@ -93,8 +107,7 @@ export class Sound {
   }
 
   end(won) {
-    if (!this.enabled || !this.ensure()) return;
-    this.resume();
+    if (!this.ready()) return;
     if (won) {
       const notes = [392, 494, 587, 784, 988];
       notes.forEach((n, i) => this.tone(n, i * 0.11, 0.55, 'sine', 0.12, 1.01));

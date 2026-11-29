@@ -7,6 +7,7 @@ import {
 } from '../game/src/player.js';
 import {
   WX, WZ, WY, WATER, BLOCK, GATE, MAX_LIGHT, MAX_OXYGEN, PEARL_SPECS,
+  GLOW_REACH, GLOW_RECHARGE_MAX,
 } from '../game/src/config.js';
 import { mulberry32, fbm2 } from '../game/src/random.js';
 
@@ -90,12 +91,68 @@ test('six Sun Pearls sit in the five depth zones, two in the trench', () => {
   assert.equal(w.pearls.filter((p) => p.zone === 4).length, 2);
 });
 
-test('the Surface Gate is a standable ring near the shelf', () => {
+test('the Surface Gate is a standable arch near the shelf', () => {
   const w = new World(7);
-  assert.ok(w.get(GATE.x, GATE.y + Math.round(GATE.radius), GATE.z) === BLOCK.GATE
-    || w.get(GATE.x + Math.round(GATE.radius), GATE.y, GATE.z) === BLOCK.GATE);
+  assert.equal(w.get(GATE.x, Math.round(GATE.y + GATE.radius), GATE.z), BLOCK.GATE, 'the crown is stone');
   assert.equal(w.get(GATE.x, GATE.y, GATE.z), BLOCK.WATER, 'the gate mouth is swimmable');
-  assert.ok(w.lightAt(GATE.x, GATE.y, GATE.z) > 0, 'the gate is lit');
+  assert.equal(w.get(GATE.x, Math.floor(GATE.lookY), GATE.z), BLOCK.WATER, 'the portal centre is open');
+  assert.ok(w.get(GATE.x, GATE.y - 6, GATE.z) !== BLOCK.WATER, 'the arch stands on the ledge');
+  assert.ok(w.lightAt(GATE.x, GATE.lookY, GATE.z) > 0, 'the gate is lit');
+});
+
+test('the Surface Gate arch is a smooth crown on two straight legs', () => {
+  const w = new World(7);
+  const g = GATE;
+  const steps = 16;
+  let hit = 0;
+  for (let i = 0; i <= steps; i++) {
+    const a = (i / steps) * Math.PI; // the semicircle above the springline
+    const cx = Math.round(g.x + Math.cos(a) * g.radius);
+    const cy = Math.round(g.y + Math.sin(a) * g.radius);
+    let found = false;
+    for (let dy = -1; dy <= 1 && !found; dy++) {
+      for (let dx = -1; dx <= 1 && !found; dx++) {
+        if (w.get(cx + dx, cy + dy, g.z) === BLOCK.GATE) found = true;
+      }
+    }
+    if (found) hit++;
+  }
+  assert.ok(hit >= steps, `the crown is continuous (${hit}/${steps + 1})`);
+
+  // Straight legs from the springline down to the ledge, on both sides.
+  const rightX = Math.round(g.x + g.radius);
+  const leftX = Math.round(g.x - g.radius);
+  for (let y = Math.floor(g.y - g.radius); y <= g.y - 1; y++) {
+    const right = w.get(rightX, y, g.z) === BLOCK.GATE || w.get(rightX - 1, y, g.z) === BLOCK.GATE;
+    const left = w.get(leftX, y, g.z) === BLOCK.GATE || w.get(leftX + 1, y, g.z) === BLOCK.GATE;
+    assert.ok(right, `the right leg stands at y=${y}`);
+    assert.ok(left, `the left leg stands at y=${y}`);
+  }
+
+  // The stone band hugs the ideal line and both depths of the arch agree: that
+  // is what keeps the silhouette curved instead of slab-like.
+  let voxels = 0;
+  let offLine = 0;
+  let depthMismatch = 0;
+  for (let y = Math.floor(g.y - g.radius); y <= Math.ceil(g.y + g.radius); y++) {
+    for (let x = Math.floor(g.x - g.radius - 2); x <= Math.ceil(g.x + g.radius + 2); x++) {
+      if (w.get(x, y, g.z) !== BLOCK.GATE) continue;
+      voxels++;
+      const dx = x + 0.5 - g.x;
+      const dy = y + 0.5 - g.y;
+      const d = dy >= 0 ? Math.abs(Math.hypot(dx, dy) - g.radius) : Math.abs(Math.abs(dx) - g.radius);
+      if (d > 1.5) offLine++;
+      if (w.get(x, y, g.z - 1) !== BLOCK.GATE) depthMismatch++;
+    }
+  }
+  assert.ok(voxels >= 40, `the arch has mass (${voxels} voxels)`);
+  assert.equal(offLine, 0, 'every arch voxel sits on the drawn arch');
+  assert.equal(depthMismatch, 0, 'the arch is two voxels thick everywhere');
+
+  // The opening is a real hole, not a filled slab: no stone on the centre line.
+  for (let y = g.lookY - 1.5; y <= g.y; y++) {
+    assert.equal(w.get(g.x, Math.floor(y), g.z), BLOCK.WATER, `portal open at y=${Math.floor(y)}`);
+  }
 });
 
 test('placed glow blocks feed the light field and it decays with distance', () => {
@@ -183,6 +240,37 @@ test('lantern drains, nearby built light recharges it', () => {
   const drained = s2.light;
   tickRun(s2, p, fakeNear, 1);
   assert.ok(s2.light > drained, 'near a glow block the lantern refills');
+
+  // The recharge is deliberately tight: it beats the drain, but only by about
+  // two seconds per second at point blank, and not at all from far away.
+  const net = s2.light - drained;
+  assert.ok(net > 1.2 && net < 2, `recharge nets a tight gain (${net.toFixed(2)}/s)`);
+  assert.ok(net < GLOW_RECHARGE_MAX, 'recharge never exceeds the point-blank rate');
+  assert.ok(s2.recharge > 0.85 && s2.recharge <= 1, `recharge strength normalised (${s2.recharge})`);
+
+  const s3 = createRunState();
+  s3.mode = 'playing';
+  s3.light = 100;
+  const fakeEdge = { placed: [{ x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) - 8 }] };
+  tickRun(s3, p, fakeEdge, 1);
+  assert.equal(s3.recharge, 0, `light ${GLOW_REACH} blocks away does not reach`);
+  assert.ok(s3.light < 100, 'a glow block outside reach does not refill the lantern');
+
+  // Deeper water burns the lantern faster than the shelf does.
+  const shelf = createRunState();
+  shelf.mode = 'playing';
+  const shelfP = createPlayer();
+  shelfP.y = WATER - 1;
+  tickRun(shelf, shelfP, fakeWorld, 1);
+  const deep = createRunState();
+  deep.mode = 'playing';
+  const deepP = createPlayer();
+  deepP.y = 3;
+  tickRun(deep, deepP, fakeWorld, 1);
+  const shelfLoss = MAX_LIGHT - shelf.light;
+  const deepLoss = MAX_LIGHT - deep.light;
+  assert.ok(deepLoss > shelfLoss, `depth costs more light (${deepLoss.toFixed(2)} vs ${shelfLoss.toFixed(2)})`);
+  assert.ok(shelfLoss > 0.9, 'the lantern always drains a little');
 });
 
 test('oxygen drains underwater and refills at the surface', () => {

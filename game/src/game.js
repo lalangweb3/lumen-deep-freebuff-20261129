@@ -28,6 +28,7 @@ export class Game {
     this.keys = new Set();
     this.shot = null;
     this.titleTime = 0;
+    this.hintTimer = 0;
     this.world = null;
     this.player = null;
     this.state = null;
@@ -48,6 +49,7 @@ export class Game {
       pearlVal: document.getElementById('pearl-val'),
       dots: Array.from(document.querySelectorAll('#pearl-dots .dot')),
       toast: document.getElementById('toast'),
+      firstRun: document.getElementById('firstrun'),
       statPearls: document.getElementById('stat-pearls'),
       statDepth: document.getElementById('stat-depth'),
       statLight: document.getElementById('stat-light'),
@@ -140,6 +142,7 @@ export class Game {
     this.ui.title.classList.remove('hidden');
     this.ui.end.classList.add('hidden');
     this.ui.toast.classList.remove('show');
+    this.ui.firstRun.classList.remove('show');
     if (document.pointerLockElement) document.exitPointerLock();
     this.resize();
   }
@@ -162,6 +165,37 @@ export class Game {
       this.lockPointer();
     }
     addToast(this.state, 'Your lantern is lit. Six Sun Pearls sleep below.', 3.4);
+    this.showFirstRunHint();
+  }
+
+  // The twist is invisible until you place a block, so a player's very first
+  // dive gets one short line explaining the verb. It is shown once (stored
+  // locally), only on a real first dive, and never on the title/end screens.
+  showFirstRunHint() {
+    const el = this.ui.firstRun;
+    if (!el) return;
+    if (this.shot && this.shot !== 'play') {
+      el.classList.remove('show');
+      return;
+    }
+    let seen = false;
+    try {
+      seen = window.localStorage.getItem('lumen.deep.firstdive') === '1';
+    } catch {
+      seen = false; // private mode / file://: treat as a first dive
+    }
+    if (seen) {
+      el.classList.remove('show');
+      return;
+    }
+    el.classList.add('show');
+    clearTimeout(this.hintTimer);
+    this.hintTimer = window.setTimeout(() => el.classList.remove('show'), 9000);
+    try {
+      window.localStorage.setItem('lumen.deep.firstdive', '1');
+    } catch {
+      /* nothing to persist, the hint simply shows again next time */
+    }
   }
 
   doBreak() {
@@ -228,6 +262,7 @@ export class Game {
     this.ui.statLight.textContent = `${Math.ceil(this.state.light)} s`;
     this.ui.statGlow.textContent = String(this.world.countPlaced());
     this.ui.toast.classList.remove('show');
+    this.ui.firstRun.classList.remove('show');
     if (won) {
       for (let i = 0; i < 5; i++) {
         this.renderer.burst(GATE.x + (Math.random() - 0.5) * 5, GATE.y + (Math.random() - 0.5) * 4, GATE.z + (Math.random() - 0.5) * 5, [255, 217, 138], 16, 2.2);
@@ -291,7 +326,7 @@ export class Game {
     p.x = GATE.x + 2.4 + Math.sin(t * 0.11) * 0.9;
     p.y = GATE.y + 4.2 + Math.sin(t * 0.16) * 0.25;
     p.z = GATE.z + 21 + Math.cos(t * 0.09) * 0.6;
-    lookAt(p, GATE.x + 0.6, GATE.y - 1.2, GATE.z);
+    lookAt(p, GATE.x + 0.6, GATE.lookY + 0.4, GATE.z);
     p.yaw += Math.sin(t * 0.07) * 0.02;
     p.pitch += 0.015;
     this.state.light = MAX_LIGHT;
@@ -381,11 +416,13 @@ export class Game {
 
   setupGateShot() {
     const p = this.player;
-    p.x = GATE.x + 1.6;
-    p.y = GATE.y + 0.7;
-    p.z = GATE.z + 16.5;
-    lookAt(p, GATE.x, GATE.y - 0.2, GATE.z);
-    this.carveTube(p.x, p.y, p.z, GATE.x + 0.5, GATE.y, GATE.z + 5.2, 5.6);
+    // Stand back far enough that the whole arch (legs, crown and the ledge it
+    // stands on) is inside the frame instead of filling it edge to edge.
+    p.x = GATE.x + 1.2;
+    p.y = GATE.y + 1.6;
+    p.z = GATE.z + 22;
+    lookAt(p, GATE.x, GATE.lookY + 0.4, GATE.z);
+    this.carveTube(p.x, p.y, p.z, GATE.x + 0.5, GATE.y - 1, GATE.z + 6.5, 5.8);
     this.carve(GATE.x + 0.5, GATE.y, GATE.z + 7.5, 4.2);
     this.addGlow(GATE.x - 6, GATE.y - 5, GATE.z + 4);
     this.addGlow(GATE.x + 6, GATE.y - 5, GATE.z + 3);

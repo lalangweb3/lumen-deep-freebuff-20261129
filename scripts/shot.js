@@ -60,11 +60,13 @@ function serve() {
   });
 }
 
+// `dots` is the number of lit Sun Pearl pips the HUD must show for that state:
+// a shot that claims the goal has to carry the goal on screen.
 const SHOT_LIST = [
-  { name: '01-title.jpg', query: '?shot=title&hq=1&seed=7', mode: 'title' },
-  { name: '02-midplay.jpg', query: '?shot=play&hq=1&seed=7', mode: 'playing' },
-  { name: '03-gate.jpg', query: '?shot=gate&hq=1&seed=7', mode: 'playing' },
-  { name: '04-end.jpg', query: '?shot=end&hq=1&seed=7', mode: 'lost' },
+  { name: '01-title.jpg', query: '?shot=title&hq=1&seed=7', mode: 'title', dots: 0 },
+  { name: '02-midplay.jpg', query: '?shot=play&hq=1&seed=7', mode: 'playing', dots: 2 },
+  { name: '03-gate.jpg', query: '?shot=gate&hq=1&seed=7', mode: 'playing', dots: 6 },
+  { name: '04-end.jpg', query: '?shot=end&hq=1&seed=7', mode: 'lost', dots: 3 },
 ];
 
 const server = await serve();
@@ -82,6 +84,16 @@ try {
       if (msg.type() === 'error') problems.push(`${shot.name} console: ${msg.text()}`);
     });
     page.on('pageerror', (err) => problems.push(`${shot.name} pageerror: ${err.message}`));
+    // A missing module or stylesheet 404s while the page still "loads", so the
+    // old script produced a plausible-looking but broken screenshot.
+    page.on('response', (res) => {
+      if (res.status() >= 400 && !res.url().endsWith('/favicon.ico')) {
+        problems.push(`${shot.name} HTTP ${res.status()} ${res.url()}`);
+      }
+    });
+    page.on('requestfailed', (req) => {
+      if (!req.url().endsWith('/favicon.ico')) problems.push(`${shot.name} request failed ${req.url()}`);
+    });
     const res = await page.goto(base + '/game/index.html' + shot.query, { waitUntil: 'load', timeout: 30000 });
     if (!res || !res.ok()) problems.push(`${shot.name} HTTP ${res && res.status()}`);
     await page.waitForFunction(() => Boolean(window.__lumen), { timeout: 20000 });
@@ -90,6 +102,7 @@ try {
       mode: document.body.dataset.mode,
       shot: document.body.dataset.shot,
       lights: document.querySelectorAll('#pearl-dots .dot.on').length,
+      hint: document.getElementById('firstrun').classList.contains('show'),
       toast: document.getElementById('toast').textContent,
       titleVisible: !document.getElementById('title').classList.contains('hidden'),
       endVisible: !document.getElementById('end').classList.contains('hidden'),
@@ -101,6 +114,8 @@ try {
     if (shot.mode === 'title' && !info.titleVisible) problems.push(`${shot.name} title hidden`);
     if (shot.mode === 'lost' && !info.endVisible) problems.push(`${shot.name} end hidden`);
     if (shot.mode === 'playing' && (info.titleVisible || info.endVisible)) problems.push(`${shot.name} overlay visible in play`);
+    if (info.lights !== shot.dots) problems.push(`${shot.name} ${info.lights} lit pearls != ${shot.dots}`);
+    if (shot.name === '02-midplay.jpg' && !info.hint) problems.push(`${shot.name} first-run hint not shown`);
 
     const out = path.join(SHOTS, shot.name);
     let quality = 80;
@@ -108,7 +123,7 @@ try {
       await page.screenshot({ path: out, type: 'jpeg', quality });
       const size = fs.statSync(out).size;
       if (size <= 256 * 1024) {
-        console.log(`${shot.name}: ${size} bytes, q${quality}, mode=${info.mode}, canvas=${info.canvas.join('x')}, css=${info.size.join('x')}, dots=${info.lights}`);
+        console.log(`${shot.name}: ${size} bytes, q${quality}, mode=${info.mode}, canvas=${info.canvas.join('x')}, css=${info.size.join('x')}, dots=${info.lights}, hint=${info.hint}`);
         break;
       }
       if (quality <= 45) {

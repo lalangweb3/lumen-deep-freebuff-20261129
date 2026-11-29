@@ -326,6 +326,16 @@ export class Renderer {
     ];
   }
 
+  // Depth of the ray buffer at a screen point, clamped to the buffer. Sprites
+  // used to index this array unclamped, so a pearl off-screen (or one pixel
+  // outside the frame) still drew over the reef instead of being occluded.
+  depthAt(px, py) {
+    const x = clamp(Math.floor(px), 0, this.sw - 1);
+    const y = clamp(Math.floor(py), 0, this.sh - 1);
+    const d = this.depth[y * this.sw + x];
+    return d > 0 ? d : 999;
+  }
+
   project(pos, cam, yaw, pitch, W = this.sw, H = this.sh) {
     const { fwd, right, up } = lookVectors(yaw, pitch);
     const rx = pos.x - cam.x;
@@ -366,8 +376,7 @@ export class Renderer {
       if (pearl.taken) continue;
       const p = this.project({ x: pearl.x, y: pearl.y + Math.sin(time * 1.6 + pearl.phase) * 0.12, z: pearl.z }, cam, yaw, pitch);
       if (!p) continue;
-      const depthHere = this.depth[(Math.floor(p.y) * W + Math.floor(p.x))] || 999;
-      if (p.z > depthHere + 0.8) continue;
+      if (p.z > this.depthAt(p.x, p.y) + 0.8) continue;
       const bob = 1 + Math.sin(time * 2.2 + pearl.phase) * 0.12;
       softOrb(p.x, p.y, Math.max(5, 1.05 * p.scale * 0.32 * bob), 'rgba(255,247,232,0.8)', 'rgba(255,180,84,0.3)', 0.8);
       ctx.globalAlpha = 0.95;
@@ -378,10 +387,9 @@ export class Renderer {
     }
 
     // Gate halo: a pale ring and a warm core that is visible from across the shelf.
-    const gp = this.project({ x: GATE.x, y: GATE.y, z: GATE.z }, cam, yaw, pitch);
+    const gp = this.project({ x: GATE.x, y: GATE.lookY, z: GATE.z }, cam, yaw, pitch);
     if (gp) {
-      const depthHere = this.depth[(Math.max(0, Math.min(H - 1, Math.floor(gp.y))) * W + Math.max(0, Math.min(W - 1, Math.floor(gp.x))))] || 999;
-      const vis = gp.z < depthHere + 1.5 ? 1 : 0.38;
+      const vis = gp.z < this.depthAt(gp.x, gp.y) + 1.5 ? 1 : 0.38;
       // A warm portal core inside the stone hoop: the gate should read as lit
       // from within, not as a pale ring of bricks.
       softOrb(gp.x, gp.y, Math.max(18, gp.scale * 4.4), 'rgba(255,248,228,0.16)', 'rgba(255,180,84,0.07)', 0.5 * vis);
@@ -400,8 +408,7 @@ export class Renderer {
       const s = sources[i];
       const p = this.project({ x: s.x + 0.5, y: s.y + 0.5, z: s.z + 0.5 }, cam, yaw, pitch);
       if (!p || p.z > 45) continue;
-      const depthHere = this.depth[(Math.max(0, Math.min(H - 1, Math.floor(p.y))) * W + Math.max(0, Math.min(W - 1, Math.floor(p.x))))] || 999;
-      if (p.z > depthHere + 0.9) continue;
+      if (p.z > this.depthAt(p.x, p.y) + 0.9) continue;
       softOrb(p.x, p.y, Math.max(5, 0.85 * p.scale), 'rgba(255,217,138,0.34)', 'rgba(255,180,84,0.14)', 0.44);
     }
     for (const f of w.flora) {
@@ -635,11 +642,14 @@ export class Renderer {
     c.ellipse(cx, ly, 5 * scale, 4.4 * scale, 0, 0, Math.PI * 2);
     c.fill();
 
+    // The lantern ring answers built light: standing in your own glow widens and
+    // brightens it, so the recharge has a readable tell instead of a silent tick.
     c.globalCompositeOperation = 'source-over';
-    c.strokeStyle = `rgba(255,217,138,${0.22 + power * 0.16})`;
-    c.lineWidth = 1.2 * scale;
+    const feed = state.recharge || 0;
+    c.strokeStyle = `rgba(255,217,138,${0.22 + power * 0.16 + feed * 0.3})`;
+    c.lineWidth = (1.2 + feed * 0.9) * scale;
     c.beginPath();
-    c.arc(cx, ly, 25 * scale, 0, Math.PI * 2);
+    c.arc(cx, ly, (25 + feed * 4) * scale, 0, Math.PI * 2);
     c.stroke();
     c.restore();
   }

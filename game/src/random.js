@@ -37,7 +37,11 @@ export function valueNoise2(x, y, seed) {
   const b = hash2(xi + 1, yi, seed);
   const c = hash2(xi, yi + 1, seed);
   const d = hash2(xi + 1, yi + 1, seed);
-  return (a + (b - a) * xf) + ((c + (d - c) * xf) - (a + (b - a) * xf)) * yf;
+  // Bilinear blend with the top row computed once; the old line evaluated the
+  // same x-lerp three times. Same values, a third of the work in worldgen.
+  const top = a + (b - a) * xf;
+  const bottom = c + (d - c) * xf;
+  return top + (bottom - top) * yf;
 }
 
 export function fbm2(x, y, seed, octaves = 3) {

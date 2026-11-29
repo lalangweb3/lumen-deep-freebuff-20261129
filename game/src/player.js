@@ -2,6 +2,8 @@
 // Kept free of DOM so the rules can be tested headlessly.
 import {
   WX, WZ, WY, WATER, MAX_LIGHT, MAX_OXYGEN, BLOCK, GATE, START, clamp, smoothstep,
+  LANTERN_DRAIN, LANTERN_DRAIN_DEEP, GLOW_REACH, GLOW_RECHARGE_MIN, GLOW_RECHARGE_MAX,
+  GLOW_BLOCK_COST,
 } from './config.js';
 import { raycast } from './world.js';
 
@@ -140,6 +142,23 @@ export function lookVectors(yaw, pitch) {
   };
 }
 
+// 0 at the edge of a glow block's reach, 1 right against it. Only placed light
+// counts: the gate and wild glow fans are landmarks, not fuel.
+export function glowRecharge(world, player) {
+  if (!world.placed || world.placed.length === 0) return 0;
+  let best = 0;
+  for (const p of world.placed) {
+    const dx = p.x + 0.5 - player.x;
+    const dy = p.y + 0.5 - player.y;
+    const dz = p.z + 0.5 - player.z;
+    const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    if (d >= GLOW_REACH) continue;
+    const strength = 1 - d / GLOW_REACH;
+    if (strength > best) best = strength;
+  }
+  return best;
+}
+
 // The whole resource loop in one place: lantern drains, nearby placed light
 // recharges it, oxygen refills only at the surface; then win/lose is settled.
 export function tickRun(state, player, world, dt) {
@@ -149,20 +168,14 @@ export function tickRun(state, player, world, dt) {
   const depth = Math.max(0, WATER - player.y);
   state.deepest = Math.max(state.deepest, depth);
 
-  let nearLight = false;
-  for (const p of world.placed) {
-    const dx = p.x + 0.5 - player.x;
-    const dy = p.y + 0.5 - player.y;
-    const dz = p.z + 0.5 - player.z;
-    if (dx * dx + dy * dy + dz * dz < 42) {
-      nearLight = true;
-      break;
-    }
-  }
-  state.recharge = nearLight ? 1 : 0;
+  const recharge = glowRecharge(world, player);
+  state.recharge = recharge;
 
-  const drain = 1.0 + smoothstep(12, 40, depth) * 0.22;
-  state.light = clamp(state.light - drain * dt + (nearLight ? 3.2 * dt : 0), 0, MAX_LIGHT);
+  const drain = LANTERN_DRAIN + smoothstep(12, 40, depth) * LANTERN_DRAIN_DEEP;
+  const gain = recharge > 0
+    ? GLOW_RECHARGE_MIN + (GLOW_RECHARGE_MAX - GLOW_RECHARGE_MIN) * recharge
+    : 0;
+  state.light = clamp(state.light - (drain - gain) * dt, 0, MAX_LIGHT);
 
   if (player.y < WATER - 0.7) {
     state.oxygen = clamp(state.oxygen - 1.85 * dt, 0, MAX_OXYGEN);
@@ -235,7 +248,7 @@ export function breakBlock(world, player, state) {
 }
 
 export function placeBlock(world, player, state) {
-  if (state.light < 12) {
+  if (state.light < GLOW_BLOCK_COST + 2) {
     addToast(state, 'Too little lantern light to spin a glow block.', 2);
     return { ok: false, reason: 'light' };
   }
@@ -259,7 +272,7 @@ export function placeBlock(world, player, state) {
   world.set(x, y, z, BLOCK.GLOWBLOCK);
   world.placed.push({ x, y, z });
   world.recomputeLight();
-  state.light = Math.max(0, state.light - 10);
+  state.light = Math.max(0, state.light - GLOW_BLOCK_COST);
   state.flash = Math.max(state.flash, 0.25);
   addShake(state, 0.16);
   return { ok: true, x, y, z };
